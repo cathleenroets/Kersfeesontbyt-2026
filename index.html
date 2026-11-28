@@ -229,7 +229,7 @@
 
                     Met liefde,
 
-                    <span>Jou gasheerfamilie</span>
+                    <span>Die Roets-gesin</span>
 
                 </p>
 
@@ -324,6 +324,20 @@
 
                     </article>
 
+                    <article class="detail-card">
+                        <div class="detail-icon">✉</div>
+                        <p class="detail-label">RSVP VOOR</p>
+                        <h3>15 Desember</h3>
+                        <p>2026</p>
+                    </article>
+
+                    <article class="detail-card">
+                        <div class="detail-icon">☎</div>
+                        <p class="detail-label">KONTAK</p>
+                        <h3><a class="detail-link" href="tel:+27824459064">082 445 9064</a></h3>
+                        <p>Gasheer: die Roets-gesin</p>
+                    </article>
+
                 </div>
 
 
@@ -337,6 +351,17 @@
                     <span>↗</span>
 
                 </a>
+
+
+                <button
+                    class="map-button calendar-button"
+                    id="addToCalendar"
+                    type="button">
+
+                    Voeg by my kalender
+                    <span>＋</span>
+
+                </button>
 
 
                 <button
@@ -472,7 +497,12 @@
                 </p>
 
 
-                <form id="rsvpForm" class="rsvp-form">
+                <form id="rsvpForm" class="rsvp-form" novalidate>
+
+                    <div class="hp-field" aria-hidden="true">
+                        <label for="website">Los hierdie leeg</label>
+                        <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+                    </div>
 
 
                     <!-- RSVP STAP 1 -->
@@ -714,6 +744,8 @@
                                 aria-live="polite">
                             </div>
 
+                            <ul id="photoPreviews" class="photo-previews"></ul>
+
                         </div>
 
 
@@ -818,29 +850,47 @@
 
                 <div class="wishing-tree-container">
 
-                    <div class="wishing-tree" aria-hidden="true">
+                    <div class="wishing-tree" id="wishingTree">
 
-                        <div class="tree-star">✦</div>
+                        <div class="tree-star" aria-hidden="true">✦</div>
+                        <div class="tree-layer layer-one" aria-hidden="true"></div>
+                        <div class="tree-layer layer-two" aria-hidden="true"></div>
+                        <div class="tree-layer layer-three" aria-hidden="true"></div>
+                        <div class="tree-trunk" aria-hidden="true"></div>
 
-                        <div class="tree-layer layer-one"></div>
-                        <div class="tree-layer layer-two"></div>
-                        <div class="tree-layer layer-three"></div>
-
-                        <div class="tree-trunk"></div>
-
-                        <div class="tree-lights">
-                            <span>●</span>
-                            <span>●</span>
-                            <span>●</span>
-                            <span>●</span>
-                            <span>●</span>
-                            <span>●</span>
-                            <span>●</span>
+                        <div class="tree-lights" aria-hidden="true">
+                            <span>●</span><span>●</span><span>●</span><span>●</span>
+                            <span>●</span><span>●</span><span>●</span>
                         </div>
+
+                        <div class="tree-ornaments" id="treeOrnaments"></div>
 
                     </div>
 
                 </div>
+
+                <form class="wish-form" id="wishForm" novalidate>
+
+                    <label for="wishInput" class="wish-label">
+                        Skryf jou wens vir 2027 en hang dit aan die boom
+                    </label>
+
+                    <div class="wish-row">
+                        <input type="text" id="wishInput" maxlength="90" autocomplete="off">
+                        <button type="submit" class="wish-button">Hang my wens ✦</button>
+                    </div>
+
+                    <p class="wish-count" id="wishCount" aria-live="polite">
+                        Die boom wag vir sy eerste wens.
+                    </p>
+
+                    <p class="wish-note">
+                        Wense hier bly op jou eie skerm en word nie gestoor nie.
+                    </p>
+
+                    <ul class="wish-list" id="wishList" aria-label="Wense aan die boom"></ul>
+
+                </form>
 
 
                 <p class="wishes-closing">
@@ -895,6 +945,13 @@
 
                 </h2>
 
+                <p class="closing-thanks">
+                    Baie dankie dat jy deel is van ons Kersfees.
+                    Kom kuier saam met ons op
+                    <strong>Vrydag, 25 Desember 2026 om 09:00</strong>
+                    by 168 Hornsnek, Plot 82, Strydfontein, Akasia.
+                </p>
+
                 <div class="closing-divider">
                     ✧ ❄ ✧
                 </div>
@@ -903,7 +960,7 @@
 
                     Met liefde,
 
-                    <strong>Die gasheerfamilie</strong>
+                    <strong>Die Roets-gesin</strong>
 
                 </p>
 
