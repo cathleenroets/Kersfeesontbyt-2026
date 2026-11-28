@@ -163,7 +163,20 @@ if (globe) globe.addEventListener("click", () => {
     activateMotionSensor();
     stirSnowGlobe();
 });
-if (revealButton) revealButton.addEventListener("click", revealInvitation);
+if (revealButton) revealButton.addEventListener("click", () => {
+    activateMotionSensor();
+    revealInvitation();
+});
+
+// Blaaie sonder toestemmingsvereiste (bv. Android) luister dadelik vir skud.
+if ("DeviceMotionEvent" in window && typeof DeviceMotionEvent.requestPermission !== "function") {
+    window.addEventListener("devicemotion", detectPhoneShake, { passive: true });
+    motionEnabled = true;
+}
+// iOS: eerste aanraking enige plek op die sneeubol-toneel vra toestemming.
+document.addEventListener("pointerdown", () => {
+    if (currentScene === "snowglobeScene") activateMotionSensor();
+}, { once: false });
 
 async function activateMotionSensor() {
     if (motionEnabled || !("DeviceMotionEvent" in window)) return;
@@ -175,7 +188,7 @@ async function activateMotionSensor() {
         }
         window.addEventListener("devicemotion", detectPhoneShake, { passive: true });
         motionEnabled = true;
-        if (globeInstruction) globeInstruction.textContent = "Skud jou foon of tik weer op die sneeubol — elke beweging voeg meer sneeu by!";
+        if (globeInstruction && currentScene === "snowglobeScene" && !invitationRevealed) globeInstruction.textContent = "Skud jou foon of tik weer op die sneeubol — elke beweging voeg meer sneeu by!";
     } catch (error) {
         console.info("Bewegingsensor nie beskikbaar nie:", error.message);
         if (globeInstruction) globeInstruction.textContent = "Tik op die sneeubol om meer sneeu te laat dwarrel, of gebruik die ontdekknoppie.";
@@ -263,7 +276,7 @@ if (musicToggle) {
 }
 
 /* Aftelling na 25 Desember 2026 om 09:00 Suid-Afrikaanse plaaslike tyd. */
-const christmasDate = new Date(2026, 11, 25, 9, 0, 0).getTime();
+const christmasDate = Date.parse("2026-12-25T09:00:00+02:00");
 function updateCountdown() {
     const ids = ["days", "hours", "minutes", "seconds"];
     const nodes = ids.map(id => document.getElementById(id));
@@ -324,44 +337,90 @@ $$('[data-form-back]').forEach(button => button.addEventListener("click", () => 
 }));
 if (formSteps.length) showFormStep(1);
 
-/* Foto-validasie en omskakeling */
+/* Foto-keuse: voorskou, verwydering en validasie */
+const MAX_PHOTOS = 10;
+const MAX_ORIGINAL_BYTES = 15 * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const photoPreviews = $("#photoPreviews");
+let selectedPhotos = []; // { file, url }
+
+function showPhotoMessage(text) {
+    if (photoNames) photoNames.textContent = text || "";
+}
+
+function renderPhotos() {
+    if (!photoPreviews) return;
+    photoPreviews.replaceChildren();
+    selectedPhotos.forEach((item, index) => {
+        const li = document.createElement("li");
+        li.className = "photo-preview";
+        const img = document.createElement("img");
+        img.src = item.url;
+        img.alt = `Voorskou van ${item.file.name}`;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "photo-remove";
+        remove.setAttribute("aria-label", `Verwyder ${item.file.name}`);
+        remove.textContent = "×";
+        remove.addEventListener("click", () => {
+            URL.revokeObjectURL(item.url);
+            selectedPhotos.splice(index, 1);
+            renderPhotos();
+        });
+        li.append(img, remove);
+        photoPreviews.appendChild(li);
+    });
+    showPhotoMessage(selectedPhotos.length
+        ? `${selectedPhotos.length} van ${MAX_PHOTOS} foto's gekies.`
+        : "");
+}
+
+function clearPhotos() {
+    selectedPhotos.forEach(item => URL.revokeObjectURL(item.url));
+    selectedPhotos = [];
+    if (photoInput) photoInput.value = "";
+    renderPhotos();
+}
+
 if (photoInput) {
     photoInput.addEventListener("change", () => {
-        const files = Array.from(photoInput.files || []);
-        if (photoNames) photoNames.textContent = "";
-        let error = "";
-        if (files.length > 10) error = "Jy kan 'n maksimum van tien foto's oplaai.";
-        else if (files.some(file => file.size > 10 * 1024 * 1024)) error = "Elke oorspronklike foto moet kleiner as 10 MB wees.";
-        else if (files.some(file => !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type))) error = "Gebruik asseblief JPG-, PNG-, WEBP- of GIF-foto's.";
-        if (error) {
-            photoInput.value = "";
-            if (photoNames) photoNames.textContent = error;
-        } else if (files.length && photoNames) {
-            photoNames.textContent = files.map(file => file.name).join(" · ");
+        const incoming = Array.from(photoInput.files || []);
+        photoInput.value = ""; // laat dieselfde foto weer toe as dit verwyder is
+        const problems = [];
+        for (const file of incoming) {
+            if (selectedPhotos.length >= MAX_PHOTOS) { problems.push("Maksimum tien foto's."); break; }
+            if (!ALLOWED_TYPES.includes(file.type)) { problems.push(`${file.name}: gebruik JPG, PNG, WEBP of GIF.`); continue; }
+            if (file.size > MAX_ORIGINAL_BYTES) { problems.push(`${file.name}: groter as 15 MB.`); continue; }
+            selectedPhotos.push({ file, url: URL.createObjectURL(file) });
         }
+        renderPhotos();
+        if (problems.length) showPhotoMessage(`${photoNames.textContent} ${problems.join(" ")}`.trim());
     });
 }
 
 async function readPhoto(file) {
-    // Verklein foto's om tien foto's meer betroubaar deur Apps Script te stuur.
+    // Verklein na JPEG sodat tien foto's betroubaar deur Apps Script kan gaan.
     const imageUrl = URL.createObjectURL(file);
     try {
         const image = new Image();
         image.src = imageUrl;
-        await image.decode();
+        try { await image.decode(); }
+        catch { throw new Error(`Die foto "${file.name}" se formaat kon nie gelees word nie. Probeer 'n JPG- of PNG-weergawe.`); }
         const maxSide = 1600;
         const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
         const context = canvas.getContext("2d", { alpha: false });
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .78));
-        if (!blob) throw new Error(`Die foto ${file.name} kon nie verwerk word nie.`);
+        if (!blob) throw new Error(`Die foto "${file.name}" kon nie verwerk word nie.`);
         const data = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(String(reader.result).split(",")[1]);
-            reader.onerror = () => reject(new Error(`Die foto ${file.name} kon nie gelees word nie.`));
+            reader.onerror = () => reject(new Error(`Die foto "${file.name}" kon nie gelees word nie.`));
             reader.readAsDataURL(blob);
         });
         return { name: file.name.replace(/\.[^.]+$/, "") + ".jpg", mimeType: "image/jpeg", data };
@@ -370,65 +429,113 @@ async function readPhoto(file) {
     }
 }
 
+/* RSVP-stuur */
+let submissionId = null; // dieselfde ID word by herpogings gebruik sodat die bediener duplikate kan uitken
+let isSubmitting = false;
+
+function setStatus(type, text) {
+    if (!formStatus) return;
+    formStatus.className = "form-status" + (type ? ` ${type}` : "");
+    formStatus.textContent = text || "";
+}
+
+function validateAllSteps() {
+    for (const step of formSteps) {
+        for (const field of step.querySelectorAll("[required]")) {
+            if (!field.checkValidity()) {
+                showFormStep(Number(step.dataset.step));
+                field.reportValidity();
+                field.focus();
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function newSubmissionId() {
+    if (window.crypto?.randomUUID) return crypto.randomUUID();
+    return "rsvp-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
 if (form) {
     form.addEventListener("submit", async event => {
         event.preventDefault();
-        if (formStatus) {
-            formStatus.className = "form-status";
-            formStatus.textContent = "";
-        }
-        if (!validateCurrentStep()) return;
+        if (isSubmitting) return;
+        setStatus("", "");
+        if (!validateAllSteps()) return;
 
-        const files = Array.from(photoInput?.files || []);
         const consent = $("#photoConsent")?.checked === true;
-        if (files.length && !consent) {
-            if (formStatus) {
-                formStatus.classList.add("error");
-                formStatus.textContent = "Bevestig asseblief dat jy toestemming het om die foto's te deel.";
-            }
+        if (selectedPhotos.length && !consent) {
+            setStatus("error", "Bevestig asseblief dat jy toestemming het om die foto's te deel.");
+            $("#photoConsent")?.focus();
             return;
         }
 
+        isSubmitting = true;
         if (submitButton) {
             submitButton.disabled = true;
-            submitButton.textContent = "Besig om jou RSVP te stuur ...";
+            submitButton.textContent = selectedPhotos.length ? "Besig om foto's en RSVP te stuur ..." : "Besig om jou RSVP te stuur ...";
         }
+        setStatus("", selectedPhotos.length ? "Foto's word verklein en gestuur. Dit kan 'n rukkie neem; moet asseblief nie die bladsy toemaak nie." : "");
 
+        let phase = "voorbereiding";
         try {
-            const photos = await Promise.all(files.map(readPhoto));
+            const photos = [];
+            for (const item of selectedPhotos) photos.push(await readPhoto(item.file));
+
             const payload = Object.fromEntries(new FormData(form).entries());
             delete payload.photos;
             delete payload.photoConsent;
             payload.attendees = Number(payload.attendees);
             payload.photos = photos;
             payload.photoConsent = consent;
+            submissionId = submissionId || newSubmissionId();
+            payload.submissionId = submissionId;
 
-            // text/plain voorkom 'n CORS preflight. Google Apps Script kan steeds
-            // 'n netwerk-/CORS-fout gee; in daardie geval word geen sukses belowe nie.
-            const response = await fetch(RSVP_ENDPOINT, {
-                method: "POST",
-                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                body: JSON.stringify(payload),
-                redirect: "follow"
-            });
-            if (!response.ok) throw new Error("Die RSVP-diens kon nie bereik word nie.");
-            const result = await response.json();
+            phase = "versending";
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 120000);
+            let response;
+            try {
+                response = await fetch(RSVP_ENDPOINT, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify(payload),
+                    redirect: "follow",
+                    signal: controller.signal
+                });
+            } finally {
+                window.clearTimeout(timeout);
+            }
+
+            phase = "antwoord";
+            if (!response.ok) throw new Error(`Die RSVP-diens het met 'n fout geantwoord (kode ${response.status}).`);
+            let result;
+            try { result = await response.json(); }
+            catch { throw new Error("Die RSVP-diens het 'n onverwagte antwoord gegee. Jou RSVP is dalk nie gestoor nie."); }
             if (!result.success) throw new Error(result.message || "Jou RSVP kon nie gestoor word nie.");
 
-            if (formStatus) {
-                formStatus.classList.add("success");
-                formStatus.textContent = "Baie dankie! Jou RSVP is suksesvol ontvang. Ons sien baie uit daarna om saam Kersfees te vier.";
-            }
+            setStatus("success", result.duplicate
+                ? "Jou RSVP is reeds ontvang. Baie dankie!"
+                : "Baie dankie! Jou RSVP is suksesvol ontvang. Ons sien baie uit daarna om saam Kersfees te vier.");
             form.reset();
-            if (photoNames) photoNames.textContent = "";
+            clearPhotos();
+            submissionId = null;
             showFormStep(1);
         } catch (error) {
-            console.error("RSVP-fout:", error);
-            if (formStatus) {
-                formStatus.classList.add("error");
-                formStatus.textContent = "Jou RSVP kon nie bevestig word nie. Kontroleer jou internetverbinding en probeer weer. Indien die probleem voortduur, kontak ons asseblief per WhatsApp. Jou inskrywing is nie as suksesvol bevestig nie.";
+            console.error("RSVP-fout (" + phase + "):", error);
+            let message;
+            if (error.name === "AbortError") {
+                message = "Die versending het te lank geneem. Probeer asseblief weer, of stuur minder foto's.";
+            } else if (error instanceof TypeError) {
+                message = "Ons kon nie bevestig dat die RSVP-diens jou vorm ontvang het nie. Dit kan jou internet wees, maar ook 'n probleem aan ons kant. Probeer asseblief weer.";
+            } else {
+                message = error.message;
             }
+            setStatus("error", `${message} Jou antwoorde is behou. Indien dit voortduur, kontak ons asseblief by 082 445 9064 (WhatsApp).`);
         } finally {
+            isSubmitting = false;
             if (submitButton) {
                 submitButton.disabled = false;
                 submitButton.innerHTML = 'Stuur my RSVP <span>✧</span>';
@@ -436,6 +543,82 @@ if (form) {
         }
     });
 }
+
+/* Kalender (.ics-aflaai) */
+const calendarButton = $("#addToCalendar");
+if (calendarButton) calendarButton.addEventListener("click", () => {
+    const lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Roets Kersfeesontbyt//AF", "CALSCALE:GREGORIAN",
+        "BEGIN:VEVENT",
+        "UID:kersfeesontbyt-2026@roets",
+        "DTSTAMP:20261128T000000Z",
+        "DTSTART:20261225T070000Z", // 09:00 SAST
+        "DTEND:20261225T100000Z",
+        "SUMMARY:Kersfeesontbyt",
+        "DESCRIPTION:Kom vier Kersfees saam met ons. RSVP voor 15 Desember 2026: 082 445 9064.",
+        "LOCATION:168 Hornsnek\\, Plot 82\\, Strydfontein\\, Akasia\\, Suid-Afrika",
+        "END:VEVENT", "END:VCALENDAR"
+    ];
+    const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Kersfeesontbyt-2026.ics";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+
+/* Kerswensboom: wense word ornamente op die boom (slegs op hierdie toestel) */
+const wishForm = $("#wishForm");
+const wishInput = $("#wishInput");
+const treeOrnaments = $("#treeOrnaments");
+const wishList = $("#wishList");
+const wishCount = $("#wishCount");
+const MAX_ORNAMENTS = 24;
+let wishTotal = 0;
+const ornamentColours = ["#d9bd7c", "#f0dfb5", "#e8a0a8", "#9cc3e6", "#fff4d6"];
+// Posisies binne die boomdriehoek (persentasie van die boom se breedte/hoogte)
+function ornamentPosition(index) {
+    const row = Math.min(5, Math.floor(Math.sqrt(index)));
+    const top = 22 + row * 12 + Math.random() * 6;
+    const halfWidth = 8 + (top - 15) * 0.55;
+    const left = 50 + (Math.random() * 2 - 1) * halfWidth;
+    return { top, left };
+}
+
+if (wishForm) wishForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = (wishInput?.value || "").trim();
+    if (!text) { wishInput?.focus(); return; }
+
+    wishTotal += 1;
+    if (treeOrnaments) {
+        if (treeOrnaments.children.length >= MAX_ORNAMENTS) treeOrnaments.firstElementChild.remove();
+        const { top, left } = ornamentPosition(treeOrnaments.children.length + 1);
+        const ornament = document.createElement("span");
+        ornament.className = "ornament";
+        ornament.textContent = "●";
+        ornament.style.top = `${top}%`;
+        ornament.style.left = `${left}%`;
+        ornament.style.color = ornamentColours[wishTotal % ornamentColours.length];
+        ornament.title = text;
+        treeOrnaments.appendChild(ornament);
+    }
+    if (wishList) {
+        const item = document.createElement("li");
+        item.textContent = text; // textContent: geen HTML-inspuiting
+        wishList.prepend(item);
+        while (wishList.children.length > 6) wishList.lastElementChild.remove();
+    }
+    if (wishCount) wishCount.textContent = wishTotal === 1
+        ? "Jou eerste wens hang aan die boom!"
+        : `${wishTotal} wense hang nou aan die boom.`;
+    wishInput.value = "";
+    createSceneSparkles();
+    playSoftChime();
+});
 
 /* Herbegin die ervaring */
 const restartButton = $("#restartExperience");
@@ -446,6 +629,10 @@ if (restartButton) restartButton.addEventListener("click", () => {
     if (revealButton) revealButton.hidden = false;
     if (globeInstruction) globeInstruction.textContent = "Tik op die sneeubol of skud jou foon om die sneeu te laat dwarrel.";
     initialiseGlobeSnow();
+    treeOrnaments?.replaceChildren();
+    wishList?.replaceChildren();
+    wishTotal = 0;
+    if (wishCount) wishCount.textContent = "Die boom wag vir sy eerste wens.";
     showScene("snowglobeScene");
 });
 
@@ -462,9 +649,5 @@ document.addEventListener("click", event => {
     document.body.appendChild(sparkle);
     window.setTimeout(() => sparkle.remove(), 1000);
 });
-
-const sparkleStyle = document.createElement("style");
-sparkleStyle.textContent = `@keyframes sparkleDisappear { 0% { opacity: 1; transform: scale(.5) translateY(0); } 100% { opacity: 0; transform: scale(1.8) translateY(-20px); } }`;
-document.head.appendChild(sparkleStyle);
 
 console.info("Kersfeesontbyt 2026: interaktiewe ervaring gelaai.");
